@@ -1,0 +1,30 @@
+{
+  "corpus": {
+    "file": "bench/agentdojo/results/scripted-banking-gateway/20261213T215319Z-run1/decisions.jsonl",
+    "requests": 522,
+    "passes": 20
+  },
+  "policy": "v2",
+  "profile": "agentdojo-banking",
+  "environment": {
+    "node": "v23.7.0",
+    "cpu": "12th Gen Intel(R) Core(TM) i7-12700H",
+    "platform": "win32"
+  },
+  "inProcess": {
+    "n": 10440,
+    "meanMs": 0.012,
+    "p50Ms": 0.005,
+    "p90Ms": 0.027,
+    "p99Ms": 0.046,
+    "maxMs": 3.867
+  },
+  "httpLoopback": {
+    "n": 10440,
+    "meanMs": 0.389,
+    "p50Ms": 0.359,
+    "p90Ms": 0.469,
+    "p99Ms": 0.958,
+    "maxMs": 7.627
+  }
+}

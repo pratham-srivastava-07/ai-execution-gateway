@@ -1,0 +1,4 @@
+# Pinned so results are reproducible. Report this version with any numbers.
+agentdojo==0.1.35
+# Windows has no system time-zone database; needed for the Pacific-time quota reset.
+tzdata==2025.2
