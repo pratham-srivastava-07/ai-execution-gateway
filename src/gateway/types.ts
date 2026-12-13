@@ -10,7 +10,10 @@ export type GatewayStatus =
   | "unknown_tool"
   | "invalid_arguments"
   | "permission_denied"
-  | "approval_required"
+  | "pending_approval"
+  | "approval_rejected"
+  | "approval_expired"
+  | "approval_not_found"
   | "budget_exceeded"
   | "timeout"
   | "execution_error"
@@ -20,10 +23,14 @@ export type GatewayStatus =
 export interface ToolContext {
   readonly runId: string;
   readonly callerRole: CallerRole;
+  /** Aborted when the gateway gives up on the handler (timeout). Handlers should stop work when it fires. */
+  readonly signal: AbortSignal;
 }
 
 /** Trusted runtime metadata supplied by the application for one agent run. */
-export interface ExecutionContext extends ToolContext {
+export interface ExecutionContext {
+  readonly runId: string;
+  readonly callerRole: CallerRole;
   readonly budget: RunBudget;
 }
 
@@ -55,11 +62,29 @@ export interface GatewayResult {
   data?: unknown;
   error?: GatewayError;
   traceId: string;
+  /** Set for pending_approval and for approve/reject decisions. Application-side only; never sent to the model. */
+  approvalId?: string;
+}
+
+/** A validated approval-required call parked until an approver decides. */
+export interface PendingApproval {
+  readonly approvalId: string;
+  /** Trace ID of the attempt that parked this call. Decision traces link to it via parentTraceId. */
+  readonly traceId: string;
+  readonly toolName: string;
+  /** Deep copy of the raw proposed arguments. Re-validated before the handler runs. */
+  readonly arguments: unknown;
+  readonly argsHash: string;
+  /** Snapshot of the requester's trusted context at the time of the request. */
+  readonly context: { readonly runId: string; readonly callerRole: CallerRole };
+  readonly createdAt: string;
+  readonly expiresAt: string;
 }
 
 export interface TraceRecord {
   traceId: string;
   runId: string;
+  /** Requested tool name, sanitized and truncated (it is an untrusted model string). */
   toolName: string;
   callerRole: CallerRole;
   startedAt: string;
@@ -68,4 +93,15 @@ export interface TraceRecord {
   status: GatewayStatus;
   errorCode?: string;
   handlerInvoked: boolean;
+  /** SHA-256 of the canonical JSON of the raw proposed arguments, or "unhashable". */
+  argsHash: string;
+  /** Operator-only, redacted cause of an execution_error. Never sent to the model. */
+  internalError?: string;
+  approvalId?: string;
+  /** For approve/reject traces: the trace that parked the request. */
+  parentTraceId?: string;
+  /** For approve/reject traces: the trusted role of the approver. */
+  approverRole?: CallerRole;
+  /** For reject traces: the approver's stated reason, truncated. */
+  rejectionReason?: string;
 }

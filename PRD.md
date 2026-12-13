@@ -27,7 +27,7 @@ A developer building an LLM-powered application who needs a small, inspectable l
 - Building a general agent framework or multi-agent system.
 - Implementing MCP protocol transport.
 - Connecting to real customer, payment, CRM, or production systems.
-- Implementing a human approval workflow.
+- Implementing a human approval UI or a persistent approval queue. (An in-memory approval queue with programmatic approve/reject exists.)
 - Persisting traces to a database.
 - Building a frontend, dashboard, or authentication service.
 - Supporting arbitrary code execution, shell commands, SQL, or unrestricted HTTP requests.
@@ -51,7 +51,8 @@ As an application developer, I want all model-proposed tool calls to pass throug
 - The gateway receives caller role from trusted application context.
 - `read` tools are allowed for `user` and `admin`.
 - `write` tools are allowed only for `admin`.
-- `approval_required` tools are never executed automatically and return an approval-required result.
+- `approval_required` tools are never executed automatically. A valid request is parked for approval and returns `pending_approval`.
+- Only an `admin` approver can approve or reject a parked request. Approvals are single-use and expire.
 - The model cannot supply or alter caller role.
 
 ### FR-4: Execution budget
@@ -64,7 +65,7 @@ As an application developer, I want all model-proposed tool calls to pass throug
 - Each tool has a configured timeout.
 - If a handler exceeds the timeout, the gateway returns a timeout result and records it.
 - The MVP uses local deterministic handlers; timeout behavior is tested with a deliberately delayed test handler.
-- A timeout does not guarantee cancellation of arbitrary underlying work. Tool handlers must therefore be bounded and side-effect-safe.
+- On timeout the gateway aborts the handler's `AbortSignal`. Cancellation is cooperative: handlers must honour the signal, and must still be bounded and side-effect-safe.
 
 ### FR-6: Normalized result
 Every gateway call returns a stable envelope containing:
@@ -75,7 +76,7 @@ Every gateway call returns a stable envelope containing:
 - `error` when unsuccessful
 - `traceId`
 
-Statuses include `success`, `unknown_tool`, `invalid_arguments`, `permission_denied`, `approval_required`, `budget_exceeded`, `timeout`, and `execution_error`.
+Statuses include `success`, `unknown_tool`, `invalid_arguments`, `permission_denied`, `pending_approval`, `approval_rejected`, `approval_expired`, `approval_not_found`, `budget_exceeded`, `timeout`, `execution_error`, and `not_found`.
 
 ### FR-7: Trace
 Each attempted call records:
@@ -87,6 +88,9 @@ Each attempted call records:
 - duration in milliseconds
 - outcome status
 - whether the handler was invoked
+- SHA-256 hash of the canonical JSON of the proposed arguments
+- for approval decisions: approval ID, approver role, and the parent trace ID of the parked request
+- for `execution_error`: a redacted, operator-only internal error
 
 Trace data must not contain API keys or full environment configuration.
 
@@ -94,19 +98,19 @@ Trace data must not contain API keys or full environment configuration.
 - Gemini receives the registered tool declarations.
 - The agent layer forwards Gemini's proposed function calls to the gateway.
 - Tool results are returned to Gemini in the expected function-response format.
-- The agent loop stops when the model returns a normal text response or the run budget is exhausted.
+- The agent loop stops when the model returns a normal text response or the run budget is exhausted. On budget exhaustion it makes one final call with function calling disabled, so the model can summarise.
 
 ## 8. Demo acceptance criteria
 The MVP is complete when a developer can run one command and demonstrate:
 1. Gemini calls `lookup_order` and receives a structured result.
 2. A malformed `lookup_order` argument is rejected before handler execution.
-3. A request for `issue_refund` returns `approval_required` and performs no mutation.
+3. A request for `issue_refund` returns `pending_approval` and does not run. After an admin approves it, it returns a simulated refund and performs no mutation.
 4. A tool-call budget prevents further execution after the configured limit.
 5. A structured trace shows the tool name, outcome, duration, and handler-invocation flag.
 
 ## 9. Success criteria
 - Every tool execution path passes through the gateway.
-- No handler runs for unknown, invalid, denied, approval-required, or budget-exceeded requests.
+- No handler runs for unknown, invalid, denied, pending-approval, rejected, expired, or budget-exceeded requests.
 - Tests cover the policy and validation boundaries.
 - The end-to-end demo can be completed in approximately 30–40 minutes of focused implementation.
 
