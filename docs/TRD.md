@@ -1,7 +1,7 @@
 # Technical Requirements Document — Agent Execution Gateway
 
 ## 1. Runtime and dependencies
-- Node.js 20+
+- Node.js 22+ (required by `@google/genai`)
 - TypeScript with strict mode
 - Gemini API via the official Google Gen AI JavaScript SDK
 - Zod for runtime validation
@@ -43,20 +43,28 @@ agent-execution-gateway/
 │   │   └── run-agent.ts
 │   ├── gateway/
 │   │   ├── gateway.ts
+│   │   ├── approvals.ts
+│   │   ├── canonical.ts
 │   │   ├── registry.ts
 │   │   ├── policy.ts
+│   │   ├── budget.ts
+│   │   ├── errors.ts
 │   │   ├── types.ts
 │   │   └── trace.ts
 │   ├── tools/
 │   │   ├── index.ts
+│   │   ├── orders.ts
 │   │   ├── calculate.ts
 │   │   ├── lookup-order.ts
 │   │   └── issue-refund.ts
 │   └── config/
 │       └── env.ts
-├── tests/
+├── test/
 │   ├── gateway.test.ts
-│   └── policy.test.ts
+│   ├── approvals.test.ts
+│   ├── run-agent.test.ts
+│   ├── units.test.ts
+│   └── isolation.test.ts
 ├── .env.example
 ├── package.json
 └── tsconfig.json
@@ -83,7 +91,9 @@ A tool definition contains:
 Trusted context supplied by the application:
 - `runId: string`
 - `callerRole: CallerRole`
-- `remainingBudget` or a shared run-budget object
+- `budget`: a shared `RunBudget` object
+
+Handlers receive a separate `ToolContext`: `runId`, `callerRole`, and an `AbortSignal` that fires on timeout.
 
 Do not accept `callerRole` from Gemini arguments.
 
@@ -99,19 +109,28 @@ Untrusted model proposal:
 - `data?: unknown`
 - `error?: { code: string; message: string }`
 - `traceId: string`
+- `approvalId?: string` (application-side only; never sent to the model)
 
 ## 5. Gateway execution contract
 The gateway executes the following sequence:
-1. Allocate a trace ID and capture the start time.
+1. Allocate a trace ID, capture the start time, and hash the raw arguments.
 2. Increment/check the run's attempted-call budget.
 3. Resolve the tool by exact registry name.
 4. Return `unknown_tool` if no definition exists.
-5. Check whether the permission class allows this caller.
-6. Return `approval_required` for tools marked as requiring approval.
-7. Parse arguments with the tool's Zod schema.
-8. Invoke the handler with validated input and trusted context, bounded by its timeout.
+5. Check whether the permission class allows this caller; return `permission_denied` if not.
+6. Parse arguments with the tool's Zod schema; return `invalid_arguments` on failure.
+7. For approval-required tools, park the validated call and return `pending_approval`.
+8. Otherwise invoke the handler with validated input and trusted context, bounded by its timeout. Abort the handler's signal on timeout.
 9. Normalize handler output or exception into a gateway result.
 10. Record trace outcome and duration on every path.
+
+Approval decisions (`approve(approvalId, approverRole)`, `reject(approvalId, approverRole, reason)`):
+1. Look up the approval. Unknown or already-decided IDs return `approval_not_found`; expired ones return `approval_expired`.
+2. Only an `admin` approver may decide; others get `permission_denied` and the approval stays pending.
+3. Consume the approval (single use).
+4. Reject: record the reason and return `approval_rejected`. The handler never runs.
+5. Approve: re-resolve the tool, re-check policy for the original requester, re-validate the stored arguments, then run the handler with a timeout.
+6. Record a trace linked to the parking trace through `parentTraceId`. Approval decisions do not consume the run budget.
 
 The implementation may factor these steps into helper functions, but the externally observable ordering must remain consistent. The budget check occurs before handler invocation and counts denied/invalid attempts as attempts.
 
@@ -120,9 +139,9 @@ The implementation may factor these steps into helper functions, but the externa
 |---|---:|---:|---|
 | `read` | allow | allow | Execute after validation |
 | `write` | deny | allow | Execute after validation |
-| `approval_required` | block | block | Return approval-required; never execute |
+| `approval_required` | park | park | Return `pending_approval`; execute only after an admin approves |
 
-The `approval_required` check must not be interpreted as permission granted to an admin. No approval workflow is implemented.
+The policy is a data table (`POLICY_TABLE`). Unknown permissions or roles fail closed to `permission_denied`. The `approval_required` row must not be interpreted as permission granted to an admin: an admin caller is parked like anyone else. Approvals are in-memory, single-use, and expire (default TTL 15 minutes).
 
 ## 7. Gemini integration
 - Define Gemini function declarations from the registered tool metadata.
@@ -167,7 +186,8 @@ Input:
 Behavior:
 - Do not mutate anything.
 - It exists to demonstrate policy enforcement.
-- Gateway must return `approval_required` before handler invocation.
+- Gateway must return `pending_approval` before handler invocation.
+- After approval, the handler confirms the order exists and returns a simulated refund record (`refunded: true`, `simulated: true`).
 
 Permission: `approval_required`.
 
@@ -183,6 +203,8 @@ Minimum tests:
 8. Handler timeout returns `timeout`.
 9. Handler exception returns `execution_error`.
 10. Trace is recorded for success and failure paths.
+11. Approve runs the handler once; reject, double approve, expired approvals, and non-admin approvers never run it.
+12. `src/gateway` imports no provider SDK (`test/isolation.test.ts`).
 
 ## 10. Implementation constraints
 - Keep the implementation small enough for a 30–40 minute live build.

@@ -9,8 +9,10 @@ export class TraceCollector {
     this.records.push({ ...trace });
   }
 
-  // 1. Return all records, or only those for the given run ID when one is supplied.
+  // 1. Select all records, or only those for the given run ID when one is supplied.
+  // 2. Return copies, so callers cannot rewrite recorded history.
   list(runId?: string): TraceRecord[] {
-    return runId === undefined ? [...this.records] : this.records.filter((t) => t.runId === runId);
+    const selected = runId === undefined ? this.records : this.records.filter((t) => t.runId === runId);
+    return selected.map((trace) => ({ ...trace }));
   }
 }

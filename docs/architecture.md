@@ -24,7 +24,7 @@ User task ─────────▶│   Agent / Gemini     │
                  ┌─────────────┼──────────────┐
                  ▼             ▼              ▼
            calculate      lookup_order    issue_refund
-             (read)          (read)       (approval only)
+             (read)          (read)       (after approval)
 ```
 
 ## 2. Responsibility boundaries
@@ -67,14 +67,17 @@ Model output is runtime data. Static TypeScript types do not validate it. Each r
 ### Budget counts attempts
 Every proposed call consumes budget, including unknown, invalid, or denied calls. This limits loops and prevents repeated invalid calls from being free.
 
-### Approval-required is a hard stop
-The MVP does not implement an approval service. A tool marked `approval_required` always returns that state and never invokes its handler.
+### Approval-required parks the call
+A tool marked `approval_required` never runs from `execute`. The gateway validates the arguments, parks the call in an in-memory `ApprovalQueue`, and returns `pending_approval`. Application code may later call `gateway.approve` or `gateway.reject` with a trusted approver role. Only `admin` may decide. Approvals are single-use and expire. On approve the gateway re-resolves the tool, re-checks policy, and re-validates the stored arguments before running the handler. The model never sees the approval ID and cannot approve anything.
 
 ### Trace every attempt
-The gateway records a trace even when it rejects a call before handler invocation. This makes policy behavior observable and testable.
+The gateway records a trace even when it rejects a call before handler invocation. This makes policy behavior observable and testable. Each trace carries a SHA-256 hash of the canonical JSON of the proposed arguments. Approval decisions link to the parking trace through `parentTraceId`. Tool names are sanitized and capped at 64 characters. For `execution_error`, a redacted `internalError` is kept for operators and never sent to the model.
 
 ### Provider isolation
-Gemini-specific SDK types stay in the agent/provider layer. The gateway uses provider-neutral contracts.
+Gemini-specific SDK types stay in the agent/provider layer. The gateway uses provider-neutral contracts. `test/isolation.test.ts` fails if `src/gateway` imports anything other than sibling modules, Node built-ins, or `zod`.
+
+### Cooperative cancellation
+Each handler receives an `AbortSignal` that the gateway aborts when the tool timeout fires. Handlers that honour it stop their work; the gateway does not forcibly kill code.
 
 ## 4. Trust boundaries
 Untrusted:
@@ -103,14 +106,14 @@ The MVP does not claim to provide:
 - Strong tenant isolation.
 - Authentication or identity proofing.
 - Sandboxing for arbitrary tool code.
-- Cancellation guarantees for timed-out side effects.
+- Forced cancellation of timed-out handlers that ignore their abort signal.
 - Protection against malicious behavior inside trusted tool handlers.
 - Durable audit logging.
 
 ## 6. Extension points (not implemented)
 - Persist traces to PostgreSQL.
 - Add tenant-scoped tool registries and policy.
-- Add human approval tokens and an approval queue.
+- Persist the approval queue and add a human approval UI.
 - Add rate limits and concurrency limits.
 - Add idempotency keys for side-effecting tools.
 - Add MCP adapters that expose the same registry or gateway contracts.

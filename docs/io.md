@@ -2,7 +2,7 @@ Input / Output specifications
 
 1. Application Input 
 
-User Input -> Agent Input ->Pruposed Tool Call ->  Gateway (Middleware), which performs various checks. -> Tool ----------
+User Input -> Agent Input -> Proposed Tool Call ->  Gateway (Middleware), which performs various checks. -> Tool ----------
 
 
 
@@ -19,9 +19,9 @@ User: Check order ORD-1042 and tell me its status.
 Output from LLM / Agent :
 
 {
-  "name": "",
-  "arguements": {
-    "order_id": "ORD-1042"
+  "name": "lookup_order",
+  "arguments": {
+    "orderId": "ORD-1042"
   }
 }
 
@@ -40,7 +40,7 @@ Agent -> Gateway
   }
 }
 
-Gatway output:
+Gateway output:
 
 {
   "ok": true,
@@ -108,14 +108,14 @@ Gateway response:
   "status": "invalid_arguments",
   "error": {
     "code": "VALIDATION_ERROR",
-    "message": "orderId must be a string."
+    "message": "orderId: Invalid input: expected string, received number"
   }
 }
 
 
 
-Case C — Unauthorized action
-Permission denied
+Case C — Approval-required action
+Parked for approval
 {
   "name": "issue_refund",
   "arguments": {
@@ -128,15 +128,34 @@ Permission denied
 Gateway response:
 {
   "ok": false,
-  "status": "approval_required",
+  "status": "pending_approval",
   "error": {
-    "code": "APPROVAL_REQUIRED",
-    "message": "This action requires external approval."
-  }
+    "code": "PENDING_APPROVAL",
+    "message": "Submitted for approval. The action has not been executed."
+  },
+  "approvalId": "approval-001"
 }
 
 
-The refund handler is never invoked.
+The refund handler is not invoked. The model receives only {"ok": false, "error": {"message": "Submitted for approval. The action has not been executed."}}; the approvalId stays on the application side.
+
+Application -> gateway.approve("approval-001", "admin"):
+{
+  "ok": true,
+  "toolName": "issue_refund",
+  "status": "success",
+  "data": {
+    "orderId": "ORD-1042",
+    "amount": 2499,
+    "reason": "Damaged product",
+    "refunded": true,
+    "simulated": true
+  },
+  "traceId": "trace-002",
+  "approvalId": "approval-001"
+}
+
+A second approve, a reject, or an approve after the TTL returns approval_not_found, approval_rejected, or approval_expired, and the handler does not run.
 
 Case D — Execution budget exhausted
 Blocked

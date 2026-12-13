@@ -1,22 +1,26 @@
 import { z } from "zod";
 import type { ToolDefinition } from "../gateway/index.js";
+import { findOrder, orderIdSchema } from "./orders.js";
 
 const issueRefundInput = z
   .object({
-    orderId: z.string().regex(/^ORD-\d{4}$/, "orderId must look like ORD-1234"),
+    orderId: orderIdSchema,
     reason: z.string().min(1).max(200),
   })
   .strict();
 
-// 1. Return a no-op marker. This handler mutates nothing.
-// 2. The gateway blocks this tool as approval_required, so this body should never run in the MVP.
-function issueRefund({ orderId }: z.infer<typeof issueRefundInput>) {
-  return { orderId, refunded: false };
+// 1. Runs only after an approver approves the parked request through the gateway.
+// 2. Confirm the order exists (throws NotFoundError otherwise).
+// 3. Return a simulated refund record for the order total. Nothing is mutated and no money moves.
+function issueRefund({ orderId, reason }: z.infer<typeof issueRefundInput>) {
+  const order = findOrder(orderId);
+  return { orderId, amount: order.total, reason, refunded: true, simulated: true };
 }
 
 export const issueRefundTool: ToolDefinition<typeof issueRefundInput> = {
   name: "issue_refund",
-  description: "Request a refund for an order. Requires external approval before it can run.",
+  description:
+    "Request a refund for an order. The request is queued for human approval and does not run immediately.",
   inputSchema: issueRefundInput,
   permission: "approval_required",
   timeoutMs: 1000,

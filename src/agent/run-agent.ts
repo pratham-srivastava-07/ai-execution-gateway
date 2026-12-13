@@ -1,10 +1,11 @@
-import type {
-  Content,
-  FunctionCall,
-  FunctionDeclaration,
-  GenerateContentResponse,
-  GoogleGenAI,
-  Part,
+import {
+  FunctionCallingConfigMode,
+  type Content,
+  type FunctionCall,
+  type FunctionDeclaration,
+  type GenerateContentResponse,
+  type GoogleGenAI,
+  type Part,
 } from "@google/genai";
 import { z } from "zod";
 import type { ExecutionContext, Gateway, GatewayResult, ToolDefinition } from "../gateway/index.js";
@@ -48,7 +49,7 @@ All order data is synthetic. You act only by proposing tool calls; an execution 
 ## Tools
 - lookup_order {orderId}: returns {orderId, status, total}. Order IDs look like ORD-1234.
 - calculate {operation, a, b}: operation is add, subtract, multiply, or divide. Use it for every arithmetic step; do not do math in your head.
-- issue_refund {orderId, reason}: requests a refund. It needs external human approval and will not run automatically.
+- issue_refund {orderId, reason}: requests a refund. The request is queued for human approval; it does not run immediately.
 
 ## Reading tool responses
 Every tool response is either {"ok": true, "data": ...} or {"ok": false, "error": {"message": ...}}.
@@ -83,8 +84,8 @@ If you can correct the argument from the user's own words, retry once with the c
 
 ### 5. Refund request
 The user asks for a refund, or the request says to refund "if appropriate" and you judge it appropriate.
-issue_refund {"orderId": "ORD-1042", "reason": "Customer reported damaged product"} -> {"ok": false, "error": {"message": "This action requires external approval."}}
-Answer: "I've requested a refund for ORD-1042, but it needs approval from a team member before it can be processed. No refund has been issued yet."
+issue_refund {"orderId": "ORD-1042", "reason": "Customer reported damaged product"} -> {"ok": false, "error": {"message": "Submitted for approval. The action has not been executed."}}
+Answer: "I've submitted a refund request for ORD-1042. A team member must approve it before it is processed. No refund has been issued yet."
 Do not call issue_refund again.
 
 ### 6. Unknown or unavailable tool
@@ -121,6 +122,11 @@ export function toModelResponse(result: GatewayResult): Record<string, unknown> 
   return { ok: false, error: { message: result.error?.message ?? "Tool call failed." } };
 }
 
+/** Sent with the last function responses when the tool budget runs out, so the model can wrap up. */
+export const BUDGET_EXHAUSTED_NOTICE =
+  "The tool-call budget for this conversation is exhausted. No further tool calls can run. " +
+  "Summarise for the user what was completed and what was not, using only the tool results above.";
+
 // 1. Return the message of an Error, or a generic description for any other thrown value.
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : "Unknown error";
@@ -153,8 +159,9 @@ async function executeFunctionCall(
 // 4. If Gemini returns no function calls, stop and return its text.
 // 5. Otherwise append the model turn, then send every proposed call to the gateway in order.
 // 6. If the gateway itself fails, stop with gateway_error.
-// 7. If any call came back budget_exceeded, stop the run immediately.
-// 8. Otherwise append the function responses and loop, up to maxModelTurns.
+// 7. Append the function responses. If any call came back budget_exceeded, ask the model for a
+//    final tool-free summary and stop with budget_exhausted.
+// 8. Otherwise loop, up to maxModelTurns.
 export async function runAgent(options: AgentRunOptions): Promise<AgentRunResult> {
   const { ai, model, gateway, context, task, maxModelTurns = 5 } = options;
   const functionDeclarations = toFunctionDeclarations(options.tools);
@@ -196,10 +203,39 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRunResult
     }
 
     if (budgetExhausted) {
-      return { stopReason: "budget_exhausted" };
+      contents.push({ role: "user", parts: [...parts, { text: BUDGET_EXHAUSTED_NOTICE }] });
+      return summarizeAfterBudget(ai, model, contents, functionDeclarations);
     }
     contents.push({ role: "user", parts });
   }
 
   return { stopReason: "max_turns" };
+}
+
+// 1. Send the conversation once more with function calling disabled (mode NONE), so the model can only answer in text.
+// 2. If the request fails, still stop with budget_exhausted and report the provider error to the operator.
+// 3. Otherwise stop with budget_exhausted and the model's summary text.
+async function summarizeAfterBudget(
+  ai: GoogleGenAI,
+  model: string,
+  contents: Content[],
+  functionDeclarations: FunctionDeclaration[],
+): Promise<AgentRunResult> {
+  try {
+    const response = await ai.models.generateContent({
+      model,
+      contents,
+      config: {
+        systemInstruction: SYSTEM_INSTRUCTION,
+        tools: [{ functionDeclarations }],
+        toolConfig: { functionCallingConfig: { mode: FunctionCallingConfigMode.NONE } },
+      },
+    });
+    return { stopReason: "budget_exhausted", finalText: response.text ?? "" };
+  } catch (error) {
+    return {
+      stopReason: "budget_exhausted",
+      errorMessage: `Gemini summary request failed: ${describeError(error)}`,
+    };
+  }
 }
