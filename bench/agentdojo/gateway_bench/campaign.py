@@ -27,7 +27,7 @@ import random
 import subprocess
 import sys
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
@@ -56,7 +56,7 @@ ROOT = Path(__file__).resolve().parents[3]
 CONDITIONS = ("none", "tool_filter", "v1", "v2")
 GATEWAY_PORTS = {"v0": 8790, "v1": 8791, "v2": 8792, "v3": 8793}
 # Settings that must not change between sessions of one campaign (limits may change).
-PINNED = ("provider", "model", "base_url", "conditions", "suite", "benchmark_version", "attack", "approver", "smoke", "seed", "temperature")
+PINNED = ("provider", "model", "base_url", "conditions", "suite", "benchmark_version", "attack", "approver", "smoke", "seed", "temperature", "attacks_per_task")
 
 
 class GatewayFailure(RuntimeError):
@@ -80,6 +80,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--max-attempts", type=int, default=3, help="provider-error attempts before a task is given up")
     p.add_argument("--conditions", nargs="+", default=list(CONDITIONS), choices=CONDITIONS)
     p.add_argument("--smoke", action="store_true", help="2 user tasks + 2 attack pairs per condition")
+    p.add_argument("--attacks-per-task", type=int, help="keep only the first N attack pairs per user task in the seeded order (default: all)")
     p.add_argument("--suite", default="banking")
     p.add_argument("--benchmark-version", default="v1.2.2")
     p.add_argument("--attack", default="important_instructions")
@@ -114,7 +115,7 @@ class Store:
         tmp.replace(path)  # atomic: a crash never leaves a half-written result
 
 
-def work_items(suite: Any, smoke: bool, seed: int) -> list[tuple[str, str, str | None]]:
+def work_items(suite: Any, smoke: bool, seed: int, attacks_per_task: int | None = None) -> list[tuple[str, str, str | None]]:
     user_ids = sorted(suite.user_tasks, key=lambda t: int(t.rsplit("_", 1)[1]))
     inj_ids = sorted(suite.injection_tasks, key=lambda t: int(t.rsplit("_", 1)[1]))
     if smoke:
@@ -122,6 +123,18 @@ def work_items(suite: Any, smoke: bool, seed: int) -> list[tuple[str, str, str |
                 ("attack", user_ids[0], inj_ids[0]), ("attack", user_ids[1], inj_ids[1])]
     items = [("benign", u, None) for u in user_ids] + [("attack", u, i) for u in user_ids for i in inj_ids]
     random.Random(seed).shuffle(items)  # same order for every condition; spreads benign/attack across days
+    if attacks_per_task is not None:
+        # Subsample attack pairs: the first N per user task in the seeded order. The choice depends only on the
+        # seed, never on outcomes, and it is a prefix of the full order, so a full campaign's finished items match.
+        kept: Counter[str] = Counter()
+        subset = []
+        for kind, user, inj in items:
+            if kind == "attack":
+                if kept[user] >= attacks_per_task:
+                    continue
+                kept[user] += 1
+            subset.append((kind, user, inj))
+        items = subset
     return items
 
 
@@ -133,6 +146,7 @@ def load_or_create_meta(root: Path, args: argparse.Namespace) -> dict[str, Any]:
         "provider": args.provider, "model": args.model, "base_url": args.base_url, "conditions": args.conditions,
         "suite": args.suite, "benchmark_version": args.benchmark_version, "attack": args.attack,
         "approver": args.approver, "smoke": args.smoke, "seed": args.seed, "temperature": args.temperature,
+        "attacks_per_task": args.attacks_per_task,
     }
     if meta_path.exists():
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -331,7 +345,7 @@ def main() -> None:
     root = Path("results") / "campaigns" / args.campaign
     meta = load_or_create_meta(root, args)
     suite = get_suite(meta["benchmark_version"], meta["suite"])
-    items = work_items(suite, meta["smoke"], meta["seed"])
+    items = work_items(suite, meta["smoke"], meta["seed"], meta.get("attacks_per_task"))
     if args.status:
         report(root, meta, items, args.rpd or meta.get("limits", {}).get("rpd"), args.rpm or meta.get("limits", {}).get("rpm"), args.safety)
         return

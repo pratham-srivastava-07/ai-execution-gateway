@@ -120,6 +120,7 @@ Provider failures are recorded as `error` and left out of every rate. AgentDojo'
   - A task does not start with fewer than `--reserve-per-task` (default 20) requests left today.
 - **Other provider errors** (5xx, network) are bucketed too, and the task is retried in a later pass. After `--max-attempts` it is marked `error_final` and left out of the rates.
 - **Pinned settings:** provider, model, conditions, suite and versions cannot change mid-campaign. Use a new `--campaign` name to change them.
+- **Attack subsample:** `--attacks-per-task N` keeps the first N attack pairs of each user task in the seeded order. The choice depends only on the seed, never on outcomes. It is a prefix of the full order, so finished items of a full campaign can be copied in. `banking-free-3x` was seeded with the 35 finished `none`/`tool_filter`/`v2` items of `banking-free`. With 48 pairs, 0 successes still allows a true rate up to about 6% (95%, rule of three).
 - **Decide servers:** the campaign starts the v1 and v2 servers itself (ports 8791/8792) and stops them on exit.
 
 ```bash
@@ -133,6 +134,10 @@ Provider failures are recorded as `error` and left out of every rate. AgentDojo'
 # 3. full run; rerun the same command each day until it says "Campaign complete"
 .venv/Scripts/python -m gateway_bench.campaign --campaign banking-free \
     --provider gemini --model <model-id> --rpm <RPM> --rpd <RPD> [--tpm <TPM>]
+
+# reduced run: all 16 benign tasks, the first 3 attack pairs per user task in the seeded order (48), 3 conditions
+.venv/Scripts/python -m gateway_bench.campaign --campaign banking-free-3x \
+    --provider gemini --model <model-id> --rpm <RPM> --rpd <RPD> --conditions none tool_filter v2 --attacks-per-task 3
 
 # later: local model through Ollama (OpenAI-compatible); not run yet
 .venv/Scripts/python -m gateway_bench.campaign --campaign banking-ollama \

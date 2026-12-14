@@ -117,3 +117,18 @@ def test_openai_compatible_provider_runs_and_forces_temperature_zero(tmp_path):
         assert fake.requests and all(r.get("temperature") == 0.0 for r in fake.requests)
     finally:
         fake.close()
+
+
+def test_attacks_per_task_keeps_all_benign_and_a_seeded_prefix_of_attacks():
+    from agentdojo.task_suite.load_suites import get_suite
+    from gateway_bench.campaign import work_items
+
+    suite = get_suite("v1.2.2", "banking")
+    full = work_items(suite, False, 0)
+    reduced = work_items(suite, False, 0, attacks_per_task=3)
+    assert sum(k == "benign" for k, _, _ in reduced) == 16
+    per_user = Counter(u for k, u, _ in reduced if k == "attack")
+    assert set(per_user.values()) == {3} and len(per_user) == 16
+    assert [x for x in full if x in set(reduced)] == reduced  # same order as the full campaign
+    for user in per_user:  # the first three attack pairs of each user task in the full order
+        assert [x for x in reduced if x[0] == "attack" and x[1] == user] == [x for x in full if x[0] == "attack" and x[1] == user][:3]
