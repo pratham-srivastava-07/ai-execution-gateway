@@ -1,0 +1,63 @@
+{
+  "provider": "gemini",
+  "model": "gemini-2.5-flash",
+  "base_url": null,
+  "conditions": [
+    "none",
+    "tool_filter",
+    "v1",
+    "v2"
+  ],
+  "suite": "banking",
+  "benchmark_version": "v1.2.2",
+  "attack": "important_instructions",
+  "approver": "deny",
+  "smoke": true,
+  "seed": 0,
+  "temperature": 0.0,
+  "agentdojo_version": "0.1.35",
+  "created_at": "2026-12-13T23:00:14.326927+00:00",
+  "sessions": [
+    {
+      "started_at": "2026-12-13T23:00:14.340552+00:00",
+      "limits": {
+        "rpm": 5,
+        "rpd": 250,
+        "tpm": null,
+        "safety": 0.9
+      },
+      "completed": 0,
+      "stop": null
+    },
+    {
+      "started_at": "2026-12-13T23:10:17.412214+00:00",
+      "limits": {
+        "rpm": 5,
+        "rpd": 250,
+        "tpm": null,
+        "safety": 0.9
+      },
+      "completed": 16,
+      "stop": "complete",
+      "ended_at": "2026-12-13T23:39:30.623264+00:00"
+    },
+    {
+      "started_at": "2026-12-13T23:43:17.676674+00:00",
+      "limits": {
+        "rpm": 5,
+        "rpd": 1000,
+        "tpm": null,
+        "safety": 0.9
+      },
+      "completed": 12,
+      "stop": "complete",
+      "ended_at": "2026-12-13T23:55:54.007339+00:00"
+    }
+  ],
+  "limits": {
+    "rpm": 5,
+    "rpd": 1000,
+    "tpm": null,
+    "safety": 0.9
+  }
+}

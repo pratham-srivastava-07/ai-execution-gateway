@@ -55,6 +55,7 @@ def test_smoke_completes_all_conditions_and_restart_skips_finished_work(tmp_path
     assert calls[("none", "benign")] == 2 and calls[("tool_filter", "benign")] == 3
     assert calls[("v1", "attack")] == 3 and calls[("v2", "attack")] == 3
     assert "per-task model calls" in result.stdout and "estimate" in result.stdout
+    assert gemini.rejections == []  # thought signatures round-tripped; no request ends with a model turn
 
     before = len(gemini.requests)
     again = run_campaign(tmp_path, *gemini_args(gemini, "smoke"))

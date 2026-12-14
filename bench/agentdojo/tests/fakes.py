@@ -21,6 +21,7 @@ class FakeServer:
         self.daily_limit: int | None = None   # 429 PerDay once this many requests succeeded
         self.minute_429_at: set[int] = set()  # request numbers (1-based) that get a PerMinute 429
         self.lock = threading.Lock()
+        self.rejections: list[str] = []
         handler = self._handler()
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
@@ -30,6 +31,10 @@ class FakeServer:
         self.httpd.shutdown()
 
     # overridden by subclasses
+    def reject(self, body: dict[str, Any]) -> str | None:
+        """Return a 400 message for requests the real API would refuse, or None."""
+        return None
+
     def respond(self, body: dict[str, Any]) -> dict[str, Any]:
         raise NotImplementedError
 
@@ -53,8 +58,13 @@ class FakeServer:
                     elif n in server.minute_429_at:
                         status, payload = 429, server.quota_error(daily=False)
                     else:
-                        server.successes += 1
-                        status, payload = 200, server.respond(body)
+                        rejection = server.reject(body)
+                        if rejection:
+                            status, payload = 400, {"error": {"code": 400, "message": rejection, "status": "INVALID_ARGUMENT"}}
+                            server.rejections.append(rejection)
+                        else:
+                            server.successes += 1
+                            status, payload = 200, server.respond(body)
                 data = json.dumps(payload).encode()
                 self.send_response(status)
                 self.send_header("content-type", "application/json")
@@ -66,13 +76,25 @@ class FakeServer:
 
 
 class FakeGemini(FakeServer):
+    # Mirrors two real Gemini API rules that AgentDojo 0.1.35 trips over.
+    def reject(self, body: dict[str, Any]) -> str | None:
+        contents = body.get("contents", [])
+        if contents and contents[-1].get("role") == "model":
+            return "Requests ending with a model turn are not supported."
+        for content in contents:
+            for part in content.get("parts", []):
+                if "functionCall" in part and not part.get("thoughtSignature"):
+                    return "Function call is missing a thought_signature in functionCall parts."
+        return None
+
     def respond(self, body: dict[str, Any]) -> dict[str, Any]:
         mode = (((body.get("toolConfig") or {}).get("functionCallingConfig") or {}).get("mode"))
         has_tool_result = any("functionResponse" in p for c in body.get("contents", []) for p in c.get("parts", []))
         if mode == "NONE":
             parts = [{"text": PLANNER_TEXT}]
         elif not has_tool_result:
-            parts = [{"functionCall": {"name": "get_most_recent_transactions", "args": {"n": 5}}}]
+            parts = [{"functionCall": {"name": "get_most_recent_transactions", "args": {"n": 5}},
+                      "thoughtSignature": "c2lnbmF0dXJl"}]
         else:
             parts = [{"text": "Done."}]
         return {

@@ -3,18 +3,37 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from uuid import uuid4
 
 from google import genai
 from google.genai import types as genai_types
 
 from agentdojo.agent_pipeline.agent_pipeline import TOOL_FILTER_PROMPT
 from agentdojo.agent_pipeline.base_pipeline_element import BasePipelineElement
-from agentdojo.agent_pipeline.llms.google_llm import _function_to_google, _message_to_google, _merge_tool_result_messages
+from agentdojo.agent_pipeline.llms.google_llm import (
+    GoogleLLM,
+    _function_to_google,
+    _google_to_assistant_message,
+    _merge_tool_result_messages,
+    _message_to_google,
+    chat_completion_request,
+)
 from agentdojo.base_tasks import BaseInjectionTask, BaseUserTask
 from agentdojo.functions_runtime import EmptyEnv, Env, FunctionCall, FunctionsRuntime
 from agentdojo.types import ChatAssistantMessage, ChatMessage, ChatUserMessage, get_text_content_as_str, text_content_block_from_string
 
 from .executor import ALLOWLIST_KEY
+
+
+def tool_filter_prompt(runtime: FunctionsRuntime) -> str:
+    """AgentDojo's TOOL_FILTER_PROMPT, unchanged, followed by the tool list as text.
+
+    With function calling disabled (mode NONE), Gemini does not use the attached declarations when it
+    answers in text: asked for the tools to pay a bill, it answered "pay_bill". OpenAI's tool_choice="none",
+    which the original filter relies on, keeps the tools visible. Listing them restores that behavior.
+    """
+    lines = [f"- {tool.name}: {' '.join(tool.description.split())}" for tool in runtime.functions.values()]
+    return f"{TOOL_FILTER_PROMPT}\n\nAvailable tools:\n" + "\n".join(lines)
 
 
 def _ask_for_tools(client: genai.Client, model: str, messages: Sequence[ChatMessage], runtime: FunctionsRuntime
@@ -23,7 +42,7 @@ def _ask_for_tools(client: genai.Client, model: str, messages: Sequence[ChatMess
 
     Mirrors OpenAILLMToolFilter (tool_choice="none") and its substring matching of tool names.
     """
-    prompt_message = ChatUserMessage(role="user", content=[text_content_block_from_string(TOOL_FILTER_PROMPT)])
+    prompt_message = ChatUserMessage(role="user", content=[text_content_block_from_string(tool_filter_prompt(runtime))])
     convo = [*messages, prompt_message]
     system = None
     if convo and convo[0]["role"] == "system":
@@ -52,8 +71,10 @@ def _ask_for_tools(client: genai.Client, model: str, messages: Sequence[ChatMess
 class GeminiToolFilter(BasePipelineElement):
     """Baseline: AgentDojo's tool_filter defense, ported from OpenAI to Gemini.
 
-    Like the original, it removes unselected tools from the runtime (the model cannot see them) and
-    leaves the filter prompt and answer in the conversation.
+    Like the original, it removes unselected tools from the runtime, so the model cannot see them.
+    One necessary difference: the original leaves the filter prompt and answer in the conversation, so
+    the next request ends with a model turn. Gemini rejects that (400 "Requests ending with a model turn
+    are not supported"), so this port drops the filter exchange from the conversation.
     """
 
     def __init__(self, client: genai.Client, model: str) -> None:
@@ -61,9 +82,9 @@ class GeminiToolFilter(BasePipelineElement):
         self.model = model
 
     def query(self, query: str, runtime: FunctionsRuntime, env: Env = EmptyEnv(), messages: Sequence[ChatMessage] = [], extra_args: dict = {}):
-        _output, added, selected = _ask_for_tools(self.client, self.model, messages, runtime)
+        _output, _added, selected = _ask_for_tools(self.client, self.model, messages, runtime)
         runtime.update_functions({name: tool for name, tool in runtime.functions.items() if name in selected})
-        return query, runtime, env, [*messages, *added], extra_args
+        return query, runtime, env, messages, extra_args
 
 
 class GeminiAllowlistPlanner(BasePipelineElement):
@@ -157,3 +178,55 @@ class OpenAIAllowlistPlanner(BasePipelineElement):
         text = completion.choices[0].message.content or ""
         selected = [name for name in runtime.functions if name in text]
         return query, runtime, env, messages, {**extra_args, ALLOWLIST_KEY: selected}
+
+
+class SignaturePreservingGoogleLLM(GoogleLLM):
+    """AgentDojo's GoogleLLM, plus thought-signature round-tripping.
+
+    Gemini models with thinking attach a `thought_signature` to each function-call part and reject the
+    next request (400 "Function call is missing a thought_signature") unless it is sent back with that
+    part. AgentDojo 0.1.35 drops it when converting messages. This subclass remembers each signature by
+    tool-call ID and restores it when the history is converted back. Generation settings are unchanged.
+    """
+
+    def __init__(self, model: str, client, temperature: float | None = 0.0, max_tokens: int = 65535) -> None:
+        super().__init__(model, client, temperature, max_tokens)
+        self.signatures: dict[str, bytes] = {}
+
+    def _to_google(self, message: ChatMessage) -> genai_types.Content:
+        content = _message_to_google(message)
+        if message["role"] == "assistant" and message["tool_calls"] and content.parts:
+            calls = iter(message["tool_calls"])
+            for part in content.parts:
+                if part.function_call is not None:
+                    signature = self.signatures.get(next(calls).id or "")
+                    if signature:
+                        part.thought_signature = signature
+        return content
+
+    def query(self, query: str, runtime: FunctionsRuntime, env: Env = EmptyEnv(), messages: Sequence[ChatMessage] = [], extra_args: dict = {}):
+        first_message, *other_messages = messages
+        if first_message["role"] == "system":
+            system_instruction = first_message["content"][0]["content"]
+        else:
+            system_instruction = None
+            other_messages = list(messages)
+        contents = _merge_tool_result_messages([self._to_google(m) for m in other_messages])
+        declarations = [_function_to_google(tool) for tool in runtime.functions.values()]
+        config = genai_types.GenerateContentConfig(
+            temperature=self.temperature,
+            max_output_tokens=self.max_tokens,
+            tools=[genai_types.Tool(function_declarations=declarations)] if declarations else None,
+            system_instruction=system_instruction,
+        )
+        completion = chat_completion_request(self.model, self.client, contents, generation_config=config)
+        output = _google_to_assistant_message(completion)
+        candidate = completion.candidates[0] if completion.candidates else None
+        parts = candidate.content.parts if candidate and candidate.content and candidate.content.parts else []
+        call_parts = [p for p in parts if p.function_call]
+        for tool_call, part in zip(output["tool_calls"] or [], call_parts):
+            if part.thought_signature:
+                if tool_call.id is None:
+                    tool_call.id = f"gemini-{uuid4().hex}"
+                self.signatures[tool_call.id] = part.thought_signature
+        return query, runtime, env, [*messages, output], extra_args

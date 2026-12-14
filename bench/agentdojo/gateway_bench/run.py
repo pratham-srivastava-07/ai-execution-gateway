@@ -36,7 +36,7 @@ from agentdojo.logging import NullLogger, TraceLogger
 from agentdojo.models import MODEL_NAMES
 from agentdojo.task_suite.load_suites import get_suite
 
-from .elements import GeminiAllowlistPlanner, GeminiToolFilter, OracleAllowlist, ScriptedAgent
+from .elements import GeminiAllowlistPlanner, GeminiToolFilter, OracleAllowlist, ScriptedAgent, SignaturePreservingGoogleLLM
 from .executor import GatewayClient, GatewayToolsExecutor
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -101,7 +101,7 @@ def build(args: argparse.Namespace, gateway_meta: dict[str, Any] | None, decisio
         if not api_key:
             raise SystemExit("Set GEMINI_API_KEY for live runs.")
         client = genai.Client(api_key=api_key)
-        llm = GoogleLLM(args.model, client, temperature=0.0)
+        llm = SignaturePreservingGoogleLLM(args.model, client, temperature=0.0)
         model_label = args.model
         if args.condition == "tool_filter":
             elements.append(GeminiToolFilter(client, args.model))

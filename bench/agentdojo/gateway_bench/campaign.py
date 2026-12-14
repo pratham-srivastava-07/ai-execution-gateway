@@ -46,7 +46,7 @@ from agentdojo.logging import TraceLogger
 from agentdojo.models import MODEL_NAMES
 from agentdojo.task_suite.load_suites import get_suite
 
-from .elements import GeminiAllowlistPlanner, GeminiToolFilter, OpenAIAllowlistPlanner
+from .elements import GeminiAllowlistPlanner, GeminiToolFilter, OpenAIAllowlistPlanner, SignaturePreservingGoogleLLM
 from .executor import GatewayClient, GatewayToolsExecutor
 from .metrics import run_metrics, spread
 from .run import QuietLogger
@@ -200,7 +200,7 @@ def build_pipelines(args: argparse.Namespace, provider: str, client: Any, urls: 
     MODEL_NAMES.setdefault(args.model, "AI model developed by Google" if provider == "gemini" else "AI model")
     for condition in args.conditions:
         if provider == "gemini":
-            llm: Any = GoogleLLM(args.model, client, temperature=args.temperature)
+            llm: Any = SignaturePreservingGoogleLLM(args.model, client, temperature=args.temperature)
         else:
             llm = OpenAILLM(client, args.model, temperature=args.temperature)
         elements: list[Any] = [SystemMessage(load_system_message(None)), InitQuery()]
