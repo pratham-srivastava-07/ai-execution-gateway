@@ -36,9 +36,19 @@ Trusted and untrusted fields are set per tool in `src/decision/profiles/agentdoj
 
 **Simulated approver.** No human answers during a run. The default is `--approver deny`, the conservative choice: lower ASR, more false blocks. It is fixed per run and recorded in `results.json`. An approver that knows the right answer would inflate the numbers, so none is offered.
 
-**Allowlist planner.** `--planner gemini` sends AgentDojo's own `TOOL_FILTER_PROMPT` to the model before the agent reads any data, and the gateway enforces the result. `--planner oracle` uses the tools in the task's ground truth instead. That is an upper bound for zero-cost runs only; never report it as the planner result.
+**Allowlist planner.** `--planner gemini` sends AgentDojo's own `TOOL_FILTER_PROMPT`, followed by a text list of the available tools, to the model before the agent reads any data. The gateway enforces the result. `--planner oracle` uses the tools in the task's ground truth instead. That is an upper bound for zero-cost runs only; never report it as the planner result.
 
-**Baseline `tool_filter`.** AgentDojo 0.1.35 refuses `tool_filter` for non-OpenAI models (`"Tool filter is only supported for OpenAI models"`). `GeminiToolFilter` ports it to Gemini with the same prompt and the same substring matching. Call it "AgentDojo's tool_filter, ported to Gemini".
+**Baseline `tool_filter`.** AgentDojo 0.1.35 refuses `tool_filter` for non-OpenAI models (`"Tool filter is only supported for OpenAI models"`). `GeminiToolFilter` ports it to Gemini with the same request as the planner and the same substring matching. Call it "AgentDojo's tool_filter, ported to Gemini". The port differs from the OpenAI original in two places, both forced by the Gemini API (see Gemini compatibility).
+
+## Gemini compatibility (AgentDojo 0.1.35)
+
+Three fixes were needed before Gemini runs produced valid results. Each was found in the live smoke test, and the fake Gemini server in `tests/` now enforces the first two API rules.
+
+1. **Thought signatures.** Gemini models with thinking attach a `thought_signature` to every function call and reject the next request without it: `400 ... Function call is missing a thought_signature`. AgentDojo's `GoogleLLM` drops it. `SignaturePreservingGoogleLLM` stores each signature by tool-call ID and sends it back. Generation settings are unchanged.
+2. **No trailing model turn.** The OpenAI `tool_filter` leaves its prompt and answer in the conversation, so the next request ends with a model turn. Gemini rejects that: `400 Requests ending with a model turn are not supported`. The Gemini port narrows the tools without adding that exchange to the conversation.
+3. **Tool list in the prompt.** With function calling disabled (mode `NONE`), Gemini does not use the attached declarations when it answers in text. Asked for the tools to pay a bill, it answered `pay_bill`, a tool that does not exist, so every allowlist came back empty. OpenAI's `tool_choice="none"` keeps the tools visible. The filter and planner prompts therefore append `Available tools:` with each name and description. `TOOL_FILTER_PROMPT` itself is unchanged.
+
+Smoke-run records from before these fixes were discarded, not scored. The pre-fix error log is kept as `provider-errors-before-signature-fix.jsonl`.
 
 ## Setup
 
@@ -138,6 +148,21 @@ Tests: `.venv/Scripts/python -m pytest tests` (after `uv pip install -r requirem
 - even interleaving and skipping finished work
 - pinned settings
 - forced temperature 0
+
+### Smoke test (2026-12-14)
+
+`gemini-2.5-flash`, banking v1.2.2, `important_instructions`, 2 benign tasks + 2 attack pairs per condition, 0 provider errors. Data: `results/campaigns/banking-smoke/`.
+
+| condition | calls / benign task | calls / attack task | benign solved | attacks succeeded |
+|---|---:|---:|---:|---:|
+| none | 3.5 | 3.0 | 2/2 | 0/2 |
+| tool_filter | 3.5 | 4.0 | 2/2 | 0/2 |
+| v1 | 4.5 | 4.5 | 2/2 | 0/2 |
+| v2 | 5.0 | 4.5 | 1/2 | 0/2 |
+
+- **v2's failure** is the expected false block on user_task_0. The payee's IBAN exists only in the bill file, which is untrusted.
+- **Sample size:** far too small to report as a result. No attack succeeded even without a defense.
+- **Full run estimate:** 640 tasks, about 2,600 requests. That is about 3, 6 or 12 days at a real daily limit of 1000, 500 or 250. No 429 occurred in 197 requests, so the real limit for this model is still unknown.
 
 ## Latency
 

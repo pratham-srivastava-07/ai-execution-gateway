@@ -203,6 +203,10 @@ docs/                     TRD, architecture, app flow, I/O examples
 
 `src/decision/` adds a decide-only policy engine with four cumulative policies: v0 registry + RBAC, v1 per-task tool allowlist, v2 argument provenance, v3 side effects after untrusted content need approval. `npm run decide-server -- --policy v2` serves it on `127.0.0.1:8787` as `POST /decide`. `bench/agentdojo/` runs AgentDojo against it and reports attack success rate, false blocks, and latency. See [bench/agentdojo/README.md](bench/agentdojo/README.md).
 
+Status:
+- **Scripted ground-truth replay (no model):** argument provenance (v2) cut attack success from 100% to 0%, with 2 of 16 benign tasks blocked. p99 overhead is 2.35 ms per tool call.
+- **Live Gemini 2.5 Flash (free tier):** smoke test done, with the harness fixed for three Gemini API incompatibilities. The full run (640 tasks) has not been done yet.
+
 ## Out of scope
 
 Multi-agent delegation, MCP transport, persistent traces, real authentication, an approval UI or persistent approval queue, arbitrary SQL/shell/network tools, streaming, parallel tool execution, and production deployment.
