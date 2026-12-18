@@ -1,4 +1,4 @@
-import { evaluatePolicy } from "../gateway/index.js";
+import { evaluatePolicy } from "../gateway/policy.js";
 import { checkProvenance, trustedValues } from "./provenance.js";
 import type { DecideRequest, Decision, DecisionProfile, PolicyVersion, ToolProfile } from "./types.js";
 

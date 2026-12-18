@@ -1,10 +1,10 @@
-# Agent Execution Gateway
+# Dwarpal
 
 [![CI](https://github.com/pratham-srivastava-07/ai-execution-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/pratham-srivastava-07/ai-execution-gateway/actions/workflows/ci.yml)
 
 A small, auditable execution boundary between an LLM agent and application tools.
 
-The model can **propose** a tool call. Only the gateway decides whether it **executes**. Every proposal is resolved against an explicit registry, checked against a role-based policy, validated with Zod, bounded by a per-run budget and a per-tool timeout, and recorded as a structured trace. Sensitive tools are parked for human approval instead of running.
+The model can **propose** a tool call. Only Dwarpal decides whether it **executes**. Every proposal is resolved against an explicit registry, checked against a role-based policy, validated with Zod, bounded by a per-run budget and a per-tool timeout, and recorded as a structured trace. Sensitive tools are parked for human approval instead of running.
 
 The model is never the authority for permissions.
 
@@ -14,7 +14,7 @@ The model is never the authority for permissions.
 User task ──▶ Gemini (proposes a function call)
                     │
                     ▼
-            Agent Execution Gateway
+            Dwarpal (execution gateway)
               1. count attempt against run budget
               2. resolve tool in explicit registry
               3. apply permission policy (trusted caller role)
@@ -188,6 +188,8 @@ src/
 └── config/env.ts         validated environment loading
 test/                     gateway, approvals, agent loop, units, provider isolation
 docs/                     TRD, architecture, app flow, I/O examples
+bench/agentdojo/          AgentDojo prompt-injection benchmark harness (Python)
+web/                      Next.js landing page with a live policy playground
 ```
 
 ## Design notes
@@ -206,6 +208,19 @@ docs/                     TRD, architecture, app flow, I/O examples
 Status:
 - **Scripted ground-truth replay (no model):** argument provenance (v2) cut attack success from 100% to 0%, with 2 of 16 benign tasks blocked. p99 overhead is 2.35 ms per tool call.
 - **Live Gemini 2.5 Flash (free tier), reduced run (192 tasks):** 0 of 48 attacks succeeded under every condition, including no defense, so the live run cannot show a reduction on this model. v2 wrongly blocked 4 of 15 benign tasks; AgentDojo's tool_filter blocked 0 of 15.
+
+## Landing page
+
+`web/` is a Next.js site for Dwarpal. Its playground replays recorded AgentDojo attacks through all four policy levels at once, and its console lets a visitor propose a `send_money` call and see the decision. Both run Dwarpal's real `decide()` and Zod schema in the browser; nothing is simulated.
+
+- `web/scripts/sync-core.mjs` copies the decision engine from `src/` into `web/lib/core` before every `dev` and `build`, rewriting only import paths. Do not edit `web/lib/core` by hand.
+- `web/scripts/build-scenarios.ts` builds `web/data/scenarios.json` from the replay logs and fails if `decide()` disagrees with any logged decision. Run it from the repo root: `node --import tsx web/scripts/build-scenarios.ts`.
+
+```bash
+cd web
+npm install
+npm run dev
+```
 
 ## Out of scope
 

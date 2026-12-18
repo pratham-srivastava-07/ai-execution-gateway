@@ -1,7 +1,7 @@
-# Agent Execution Gateway — Project Knowledge
+# Dwarpal — Project Knowledge
 
 ## Project identity
-- Project name: Agent Execution Gateway.
+- Project name: Dwarpal (द्वारपाल), an agent execution gateway. Code identifiers keep the gateway vocabulary below.
 - Purpose: a small, auditable execution boundary between an LLM agent and application tools.
 - Primary use case: demonstrate safe tool execution, not build a general-purpose agent framework.
 - Runtime: Node.js with TypeScript.
