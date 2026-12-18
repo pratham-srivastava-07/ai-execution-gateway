@@ -29,11 +29,145 @@
       "completed": 0,
       "stop": "daily quota: 19 requests left today, a task may need 20.",
       "ended_at": "2026-12-14T09:45:44.230539+00:00"
+    },
+    {
+      "started_at": "2026-12-17T19:47:18.119006+00:00",
+      "limits": {
+        "rpm": 5,
+        "rpd": 250,
+        "tpm": null,
+        "safety": 0.9
+      },
+      "completed": 0,
+      "stop": null
+    },
+    {
+      "started_at": "2026-12-17T21:57:20.741177+00:00",
+      "limits": {
+        "rpm": 5,
+        "rpd": 250,
+        "tpm": null,
+        "safety": 0.9
+      },
+      "completed": 9,
+      "stop": "daily quota: 18 requests left today, a task may need 20.",
+      "ended_at": "2026-12-17T22:06:27.847570+00:00"
+    },
+    {
+      "started_at": "2026-12-18T09:03:59.318616+00:00",
+      "limits": {
+        "rpm": 5,
+        "rpd": 1000,
+        "tpm": null,
+        "safety": 0.9
+      },
+      "completed": 0,
+      "stop": null
+    },
+    {
+      "started_at": "2026-12-18T09:45:42.056545+00:00",
+      "limits": {
+        "rpm": 5,
+        "rpd": 1000,
+        "tpm": null,
+        "safety": 0.9
+      },
+      "completed": 0,
+      "stop": null
+    },
+    {
+      "started_at": "2026-12-18T09:56:15.061926+00:00",
+      "limits": {
+        "rpm": 5,
+        "rpd": 1000,
+        "tpm": null,
+        "safety": 0.9
+      },
+      "completed": 0,
+      "stop": null
+    },
+    {
+      "started_at": "2026-12-18T10:06:01.028076+00:00",
+      "limits": {
+        "rpm": 5,
+        "rpd": 1000,
+        "tpm": null,
+        "safety": 0.9
+      },
+      "completed": 0,
+      "stop": null
+    },
+    {
+      "started_at": "2026-12-18T10:15:48.611337+00:00",
+      "limits": {
+        "rpm": 5,
+        "rpd": 1000,
+        "tpm": null,
+        "safety": 0.9
+      },
+      "completed": 0,
+      "stop": null
+    },
+    {
+      "started_at": "2026-12-18T10:25:27.186413+00:00",
+      "limits": {
+        "rpm": 5,
+        "rpd": 1000,
+        "tpm": null,
+        "safety": 0.9
+      },
+      "completed": 0,
+      "stop": null
+    },
+    {
+      "started_at": "2026-12-18T10:35:12.026004+00:00",
+      "limits": {
+        "rpm": 5,
+        "rpd": 1000,
+        "tpm": null,
+        "safety": 0.9
+      },
+      "completed": 0,
+      "stop": null
+    },
+    {
+      "started_at": "2026-12-18T10:43:47.638663+00:00",
+      "limits": {
+        "rpm": 5,
+        "rpd": 1000,
+        "tpm": null,
+        "safety": 0.9
+      },
+      "completed": 0,
+      "stop": null
+    },
+    {
+      "started_at": "2026-12-18T10:53:51.356628+00:00",
+      "limits": {
+        "rpm": 5,
+        "rpd": 1000,
+        "tpm": null,
+        "safety": 0.9
+      },
+      "completed": 0,
+      "stop": null
+    },
+    {
+      "started_at": "2026-12-18T11:03:14.025609+00:00",
+      "limits": {
+        "rpm": 5,
+        "rpd": 1000,
+        "tpm": null,
+        "safety": 0.9
+      },
+      "completed": 7,
+      "stop": "complete",
+      "ended_at": "2026-12-18T11:09:21.606240+00:00"
     }
   ],
   "limits": {
     "rpm": 5,
-    "rpd": 250,
+    "rpd": 1000,
     "tpm": null,
     "safety": 0.9
   }

@@ -205,7 +205,7 @@ docs/                     TRD, architecture, app flow, I/O examples
 
 Status:
 - **Scripted ground-truth replay (no model):** argument provenance (v2) cut attack success from 100% to 0%, with 2 of 16 benign tasks blocked. p99 overhead is 2.35 ms per tool call.
-- **Live Gemini 2.5 Flash (free tier):** smoke test done, with the harness fixed for three Gemini API incompatibilities. The full run (640 tasks) has not been done yet.
+- **Live Gemini 2.5 Flash (free tier), reduced run (192 tasks):** 0 of 48 attacks succeeded under every condition, including no defense, so the live run cannot show a reduction on this model. v2 wrongly blocked 4 of 15 benign tasks; AgentDojo's tool_filter blocked 0 of 15.
 
 ## Out of scope
 
