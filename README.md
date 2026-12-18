@@ -4,6 +4,8 @@
 
 A small, auditable execution boundary between an LLM agent and application tools.
 
+Dwarpal is a from-scratch, open-source take on a problem I first worked on in production: a middleware between a CRM agent and its tools that decides which actions may run.
+
 The model can **propose** a tool call. Only Dwarpal decides whether it **executes**. Every proposal is resolved against an explicit registry, checked against a role-based policy, validated with Zod, bounded by a per-run budget and a per-tool timeout, and recorded as a structured trace. Sensitive tools are parked for human approval instead of running.
 
 The model is never the authority for permissions.
